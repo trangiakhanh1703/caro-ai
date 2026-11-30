@@ -10,10 +10,17 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-import matplotlib
+try:
+    import matplotlib
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+except ModuleNotFoundError:
+    matplotlib = None  # type: ignore[assignment]
+    plt = None  # type: ignore[assignment]
+
+REQUIRED_GAMES_COLUMNS = {"game_id", "x_agent", "o_agent", "result", "num_moves"}
+REQUIRED_MOVES_COLUMNS = {"game_id", "turn_number", "player", "agent_name", "elapsed_ms"}
 
 
 def configure_console() -> None:
@@ -24,11 +31,24 @@ def configure_console() -> None:
             reconfigure(encoding="utf-8")
 
 
+def _safe_int(value: object) -> int | None:
+    """Chuyển đổi an toàn sang int, trả về None nếu rỗng hoặc sai định dạng."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text == "":
+        return None
+    try:
+        return int(text)
+    except (ValueError, TypeError):
+        return None
+
+
 def format_agent_label(agent_name: str, config_info: dict[str, str]) -> str:
     """Tạo nhãn định danh ngắn gọn kèm tham số cấu hình của tác nhân."""
     if agent_name in ("minimax", "alpha_beta"):
-        d = config_info.get("depth", "")
-        mc = config_info.get("max_candidates", "")
+        d = (config_info.get("depth") or "").strip()
+        mc = (config_info.get("max_candidates") or "").strip()
         parts = []
         if d != "":
             parts.append(f"d={d}")
@@ -37,8 +57,8 @@ def format_agent_label(agent_name: str, config_info: dict[str, str]) -> str:
         return f"{agent_name}({', '.join(parts)})" if parts else agent_name
 
     if agent_name == "mcts":
-        it = config_info.get("iterations", "")
-        c = config_info.get("exploration_c", "")
+        it = (config_info.get("iterations") or "").strip()
+        c = (config_info.get("exploration_c") or "").strip()
         parts = []
         if it != "":
             parts.append(f"iter={it}")
@@ -59,9 +79,12 @@ def load_and_validate(
     input_dirs: list[Path],
 ) -> tuple[list[dict], list[dict], list[str]]:
     """Đọc, gộp và kiểm tra tính toàn vẹn dữ liệu từ một hoặc nhiều thư mục kết quả."""
-    raw_games: list[dict] = []
-    raw_moves: list[dict] = []
+    games_by_id: dict[str, dict] = {}
+    moves_by_game: dict[str, list[dict]] = defaultdict(list)
+    seen_move_keys: set[tuple[str, int]] = set()
+    corrupted_games: set[str] = set()
     warnings: list[str] = []
+    duplicate_games = 0
 
     for folder in input_dirs:
         games_path = folder / "games.csv"
@@ -70,55 +93,143 @@ def load_and_validate(
             warnings.append(f"[Bỏ qua] Thiếu games.csv hoặc moves.csv trong: {folder}")
             continue
 
+        # 1. Đọc và kiểm tra schema games.csv
+        folder_games_valid = True
         with games_path.open("r", encoding="utf-8", newline="") as f:
-            for row in csv.DictReader(f):
-                row["_source_dir"] = str(folder)
-                raw_games.append(row)
+            reader = csv.DictReader(f)
+            fieldnames = set(reader.fieldnames or [])
+            missing_cols = REQUIRED_GAMES_COLUMNS - fieldnames
+            if missing_cols:
+                warnings.append(
+                    f"[Lỗi schema] {games_path} thiếu cột bắt buộc: {', '.join(sorted(missing_cols))}."
+                )
+                folder_games_valid = False
+            else:
+                for line_no, row in enumerate(reader, start=2):
+                    gid = (row.get("game_id") or "").strip()
+                    x_agent = (row.get("x_agent") or "").strip()
+                    o_agent = (row.get("o_agent") or "").strip()
+                    result = (row.get("result") or "").strip()
+                    num_moves_raw = (row.get("num_moves") or "").strip()
 
-        with moves_path.open("r", encoding="utf-8", newline="") as f:
-            for row in csv.DictReader(f):
-                row["_source_dir"] = str(folder)
-                raw_moves.append(row)
+                    if not gid or not x_agent or not o_agent:
+                        warnings.append(
+                            f"[Lỗi dữ liệu] {games_path} dòng {line_no}: thiếu game_id hoặc tên tác nhân."
+                        )
+                        continue
 
-    # Khử trùng lặp game_id nếu gộp nhiều thư mục chồng chéo
-    games_by_id: dict[str, dict] = {}
-    duplicate_games = 0
-    for g in raw_games:
-        gid = g["game_id"]
-        if gid in games_by_id:
-            duplicate_games += 1
+                    try:
+                        num_moves = int(num_moves_raw)
+                        if num_moves <= 0:
+                            raise ValueError("num_moves phải lớn hơn 0")
+                    except (ValueError, TypeError):
+                        warnings.append(
+                            f"[Lỗi dữ liệu] {games_path} dòng {line_no} (ván {gid}): num_moves='{num_moves_raw}' không hợp lệ."
+                        )
+                        continue
+
+                    if result not in ("x_win", "o_win", "draw"):
+                        warnings.append(
+                            f"[Lỗi kết quả] {games_path} dòng {line_no} (ván {gid}): result='{result}' không hợp lệ."
+                        )
+                        continue
+
+                    if gid in games_by_id:
+                        duplicate_games += 1
+                        continue
+
+                    row_clean = dict(row)
+                    row_clean["game_id"] = gid
+                    row_clean["x_agent"] = x_agent
+                    row_clean["o_agent"] = o_agent
+                    row_clean["result"] = result
+                    row_clean["_num_moves_int"] = num_moves
+                    row_clean["_source_dir"] = str(folder)
+                    games_by_id[gid] = row_clean
+
+        if not folder_games_valid:
             continue
-        games_by_id[gid] = g
+
+        # 2. Đọc và kiểm tra schema moves.csv
+        with moves_path.open("r", encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            fieldnames = set(reader.fieldnames or [])
+            missing_cols = REQUIRED_MOVES_COLUMNS - fieldnames
+            if missing_cols:
+                warnings.append(
+                    f"[Lỗi schema] {moves_path} thiếu cột bắt buộc: {', '.join(sorted(missing_cols))}."
+                )
+                continue
+
+            for line_no, row in enumerate(reader, start=2):
+                gid = (row.get("game_id") or "").strip()
+                if not gid:
+                    warnings.append(
+                        f"[Lỗi dữ liệu] {moves_path} dòng {line_no}: thiếu game_id."
+                    )
+                    continue
+
+                if gid not in games_by_id:
+                    continue
+
+                turn_raw = (row.get("turn_number") or "").strip()
+                elapsed_raw = (row.get("elapsed_ms") or "").strip()
+                player = (row.get("player") or "").strip()
+
+                try:
+                    turn_num = int(turn_raw)
+                    elapsed_val = float(elapsed_raw)
+                    if (
+                        turn_num <= 0
+                        or elapsed_val < 0
+                        or math.isnan(elapsed_val)
+                        or math.isinf(elapsed_val)
+                    ):
+                        raise ValueError("Giá trị nước đi nằm ngoài miền hợp lệ")
+                except (ValueError, TypeError):
+                    warnings.append(
+                        f"[Lỗi dữ liệu] {moves_path} dòng {line_no} (ván {gid}): turn_number/elapsed_ms không hợp lệ."
+                    )
+                    corrupted_games.add(gid)
+                    continue
+
+                if player not in ("X", "O"):
+                    warnings.append(
+                        f"[Lỗi dữ liệu] {moves_path} dòng {line_no} (ván {gid}): player='{player}' không hợp lệ."
+                    )
+                    corrupted_games.add(gid)
+                    continue
+
+                key = (gid, turn_num)
+                if key in seen_move_keys:
+                    continue
+                seen_move_keys.add(key)
+
+                row_clean = dict(row)
+                row_clean["game_id"] = gid
+                row_clean["player"] = player
+                row_clean["_turn_int"] = turn_num
+                row_clean["_elapsed_float"] = elapsed_val
+                row_clean["_source_dir"] = str(folder)
+                moves_by_game[gid].append(row_clean)
 
     if duplicate_games > 0:
         warnings.append(f"[Cảnh báo] Đã loại bỏ {duplicate_games} bản ghi trùng game_id.")
-
-    moves_by_game: dict[str, list[dict]] = defaultdict(list)
-    seen_move_keys: set[tuple[str, str]] = set()
-    for m in raw_moves:
-        gid = m["game_id"]
-        if gid not in games_by_id:
-            continue
-        key = (gid, m["turn_number"])
-        if key in seen_move_keys:
-            continue
-        seen_move_keys.add(key)
-        moves_by_game[gid].append(m)
 
     valid_games: list[dict] = []
     valid_moves: list[dict] = []
 
     for gid, g in games_by_id.items():
-        g_moves = sorted(moves_by_game.get(gid, []), key=lambda x: int(x["turn_number"]))
-        expected_moves = int(g["num_moves"])
+        if gid in corrupted_games:
+            warnings.append(f"[Bỏ qua ván] Ván {gid} bị loại do có dòng dữ liệu lỗi trong moves.csv.")
+            continue
+
+        g_moves = sorted(moves_by_game.get(gid, []), key=lambda x: x["_turn_int"])
+        expected_moves = g["_num_moves_int"]
         if len(g_moves) != expected_moves:
             warnings.append(
                 f"[Lỗi log] Ván {gid}: games.csv ghi {expected_moves} nước nhưng moves.csv có {len(g_moves)} nước."
             )
-            continue
-
-        if g["result"] not in ("x_win", "o_win", "draw"):
-            warnings.append(f"[Lỗi kết quả] Ván {gid} có result='{g['result']}' chưa kết thúc.")
             continue
 
         valid_games.append(g)
@@ -135,7 +246,6 @@ def analyze_data(
     for m in moves:
         moves_by_game[m["game_id"]].append(m)
 
-    # Nhóm theo cặp đấu chuẩn hóa (A vs B)
     matchup_buckets: dict[tuple[str, str], dict] = defaultdict(
         lambda: {
             "games": 0,
@@ -156,7 +266,6 @@ def analyze_data(
         }
     )
 
-    # Nhóm theo từng (agent_label, side) để đánh giá hiệu năng độc lập
     agent_buckets: dict[str, dict] = defaultdict(
         lambda: {
             "agent_name": "",
@@ -194,15 +303,17 @@ def analyze_data(
         x_label = format_agent_label(g["x_agent"], x_cfg)
         o_label = format_agent_label(g["o_agent"], o_cfg)
         res = g["result"]
-        num_moves = int(g["num_moves"])
+        num_moves = g.get("_num_moves_int") or int(g["num_moves"])
 
         # 1. Cập nhật thống kê độc lập từng cấu hình
         for side, label, cfg_row in (("X", x_label, x_cfg), ("O", o_label, o_cfg)):
             ab = agent_buckets[label]
-            ab["agent_name"] = cfg_row.get("agent_name", g["x_agent"] if side == "X" else g["o_agent"])
-            ab["iterations"] = cfg_row.get("iterations", "")
-            ab["exploration_c"] = cfg_row.get("exploration_c", "")
-            ab["depth"] = cfg_row.get("depth", "")
+            ab["agent_name"] = cfg_row.get(
+                "agent_name", g["x_agent"] if side == "X" else g["o_agent"]
+            )
+            ab["iterations"] = (cfg_row.get("iterations") or "").strip()
+            ab["exploration_c"] = (cfg_row.get("exploration_c") or "").strip()
+            ab["depth"] = (cfg_row.get("depth") or "").strip()
             ab["games_total"] += 1
 
             is_win = (side == "X" and res == "x_win") or (side == "O" and res == "o_win")
@@ -227,11 +338,18 @@ def analyze_data(
         for m in g_moves:
             lbl = x_label if m["player"] == "X" else o_label
             ab = agent_buckets[lbl]
-            ab["times_ms"].append(float(m["elapsed_ms"]))
-            if m.get("nodes_visited") not in (None, ""):
-                ab["nodes"].append(int(m["nodes_visited"]))
-            if m.get("iterations_run") not in (None, ""):
-                ab["iters_run"].append(int(m["iterations_run"]))
+            t_ms = m.get("_elapsed_float")
+            if t_ms is None:
+                t_ms = float(m["elapsed_ms"])
+            ab["times_ms"].append(t_ms)
+
+            nodes_val = _safe_int(m.get("nodes_visited"))
+            if nodes_val is not None:
+                ab["nodes"].append(nodes_val)
+
+            iters_val = _safe_int(m.get("iterations_run"))
+            if iters_val is not None:
+                ab["iters_run"].append(iters_val)
 
         # 2. Cập nhật thống kê đối kháng chuẩn hóa (A vs B)
         if canonical_order_key(x_label) <= canonical_order_key(o_label):
@@ -268,21 +386,25 @@ def analyze_data(
             m_is_a = (m["player"] == "X" and a_played_x) or (
                 m["player"] == "O" and not a_played_x
             )
-            t_ms = float(m["elapsed_ms"])
+            t_ms = m.get("_elapsed_float")
+            if t_ms is None:
+                t_ms = float(m["elapsed_ms"])
+            nodes_val = _safe_int(m.get("nodes_visited"))
+            iters_val = _safe_int(m.get("iterations_run"))
+
             if m_is_a:
                 mb["a_times_ms"].append(t_ms)
-                if m.get("nodes_visited") not in (None, ""):
-                    mb["a_nodes"].append(int(m["nodes_visited"]))
-                if m.get("iterations_run") not in (None, ""):
-                    mb["a_iters"].append(int(m["iterations_run"]))
+                if nodes_val is not None:
+                    mb["a_nodes"].append(nodes_val)
+                if iters_val is not None:
+                    mb["a_iters"].append(iters_val)
             else:
                 mb["b_times_ms"].append(t_ms)
-                if m.get("nodes_visited") not in (None, ""):
-                    mb["b_nodes"].append(int(m["nodes_visited"]))
-                if m.get("iterations_run") not in (None, ""):
-                    mb["b_iters"].append(int(m["iterations_run"]))
+                if nodes_val is not None:
+                    mb["b_nodes"].append(nodes_val)
+                if iters_val is not None:
+                    mb["b_iters"].append(iters_val)
 
-    # Chuyển thành danh sách dòng bảng
     matchup_rows: list[dict] = []
     for (label_a, label_b), mb in sorted(matchup_buckets.items()):
         n = mb["games"]
@@ -348,7 +470,11 @@ def analyze_data(
 def generate_charts(
     matchup_rows: list[dict], agent_rows: list[dict], output_dir: Path
 ) -> list[Path]:
-    """Vẽ và lưu các biểu đồ phân tích ra thư mục đích."""
+    """Vẽ và lưu các biểu đồ phân tích ra thư mục đích (bỏ qua nếu chưa cài matplotlib)."""
+    if plt is None:
+        return []
+
+    output_dir.mkdir(parents=True, exist_ok=True)
     created_charts: list[Path] = []
     plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
@@ -430,7 +556,6 @@ def generate_charts(
     ]
     c_points: list[tuple[float, float, float, float]] = []
     for r in mcts_c_rows:
-        # Trích xuất iter và c từ nhãn mcts(iter=..., c=...)
         inside = r["agent_a"][5:-1]
         kv = dict(item.strip().split("=") for item in inside.split(",") if "=" in item)
         if "c" in kv and kv.get("iter") in ("300", None):
@@ -615,8 +740,11 @@ def main() -> None:
         f"Đã phân tích {meta['total_games']} ván ({meta['total_moves']} nước) từ {len(input_paths)} thư mục."
     )
     print(f"Đã xuất báo cáo & CSV vào: {output_path}")
-    for c in charts:
-        print(f" - Biểu đồ: {c}")
+    if plt is None:
+        print("[Cảnh báo] Chưa cài matplotlib nên bỏ qua bước xuất biểu đồ PNG.")
+    else:
+        for c in charts:
+            print(f" - Biểu đồ: {c}")
 
 
 if __name__ == "__main__":
