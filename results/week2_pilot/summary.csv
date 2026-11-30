@@ -1,0 +1,5 @@
+series_name,agent_a,config_a,agent_b,config_b,total_games,a_wins,b_wins,draws,a_win_rate_pct,b_win_rate_pct,avg_moves_per_game,avg_nodes_per_search_move,total_time_sec,avg_game_time_sec
+w2_pilot_ab2_vs_random,alpha_beta,"{""depth"": 2, ""max_candidates"": 12}",random,{},10,10,0,0,100.0,0.0,10.1,33.79,0.3709,0.0371
+w2_pilot_mm2_vs_random,minimax,"{""depth"": 2, ""max_candidates"": 12}",random,{},10,10,0,0,100.0,0.0,12.1,115.21,1.1122,0.1112
+w2_pilot_ab2_vs_mm2,alpha_beta,"{""depth"": 2, ""max_candidates"": 12}",minimax,"{""depth"": 2, ""max_candidates"": 12}",4,2,2,0,50.0,50.0,23.0,80.52,1.3439,0.336
+w2_pilot_ab3_vs_ab2,alpha_beta,"{""depth"": 3, ""max_candidates"": 10}",alpha_beta,"{""depth"": 2, ""max_candidates"": 10}",4,2,0,2,50.0,0.0,61.0,107.66,6.4571,1.6143
