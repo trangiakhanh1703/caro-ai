@@ -19,7 +19,13 @@ Dự án cung cấp giao diện đồ họa Tkinter, giao diện dòng lệnh, c
 
 - Python 3.11 trở lên (khuyến nghị).
 - Tkinter nếu sử dụng giao diện đồ họa. Tkinter thường được cài sẵn cùng Python trên Windows.
-- Không cần cài thư viện Python bên thứ ba.
+- Lõi trò chơi (`game.py`, `main.py`), các tác nhân AI và bộ chạy thực nghiệm (`experiment.py`) chỉ dùng thư viện chuẩn của Python 3.11.
+- Riêng công cụ tổng hợp số liệu và xuất biểu đồ (`analyze.py`) sử dụng thêm `matplotlib>=3.9.0`. Cài đặt đầy đủ bằng lệnh:
+
+```bash
+pip install -r requirements.txt
+```
+
 
 ## Cài đặt và chạy nhanh
 
