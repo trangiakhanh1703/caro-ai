@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from pathlib import Path
 from time import perf_counter
 
@@ -266,8 +267,15 @@ def parse_config(text: str) -> dict[str, int | float]:
         raise argparse.ArgumentTypeError("Config phải là một đối tượng JSON")
     return data
 
+def configure_console() -> None:
+    """Dùng UTF-8 khi đầu ra Windows đang mặc định ở bảng mã không hỗ trợ tiếng Việt."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8")
 
 def main() -> None:
+    configure_console()
     parser = argparse.ArgumentParser(description="Chạy thực nghiệm đối kháng Caro AI")
     parser.add_argument(
         "--mode",
