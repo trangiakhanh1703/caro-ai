@@ -1,0 +1,2 @@
+series_name,agent_a,config_a,agent_b,config_b,total_games,a_wins,b_wins,draws,a_win_rate_pct,b_win_rate_pct,avg_moves_per_game,avg_nodes_per_search_move,total_time_sec,avg_game_time_sec
+mcts_vs_minimax,mcts,"{""exploration_c"": 1.4, ""iterations"": 300}",minimax,"{""depth"": 2, ""max_candidates"": 12}",20,0,20,0,0.0,100.0,11.4,113.13,288.3042,14.4152

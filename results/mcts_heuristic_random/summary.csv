@@ -1,0 +1,2 @@
+series_name,agent_a,config_a,agent_b,config_b,total_games,a_wins,b_wins,draws,a_win_rate_pct,b_win_rate_pct,avg_moves_per_game,avg_nodes_per_search_move,total_time_sec,avg_game_time_sec
+mcts_heuristic_random,mcts_heuristic,"{""exploration_c"": 1.4, ""iterations"": 300, ""rollout_candidates"": 12, ""rollout_max_depth"": 24, ""rollout_top_k"": 3}",random,{},20,20,0,0,100.0,0.0,15.8,0.0,753.1713,37.6586
