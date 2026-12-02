@@ -1,0 +1,2 @@
+series_name,agent_a,config_a,agent_b,config_b,total_games,a_wins,b_wins,draws,a_win_rate_pct,b_win_rate_pct,avg_moves_per_game,avg_nodes_per_search_move,total_time_sec,avg_game_time_sec
+mcts_c20_iter300_vs_random,mcts,"{""exploration_c"": 2, ""iterations"": 300}",random,{},20,19,1,0,95.0,5.0,33.25,0.0,733.8281,36.6914
