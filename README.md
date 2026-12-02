@@ -8,7 +8,7 @@ Dự án cung cấp giao diện đồ họa Tkinter, giao diện dòng lệnh, c
 
 - Chơi người với máy hoặc máy với máy.
 - Giao diện đồ họa bằng Tkinter và giao diện dòng lệnh.
-- Ba tác nhân đã được cài đặt: `random`, `minimax`, `alpha_beta`.
+- Bốn tác nhân đã được cài đặt: `random`, `minimax`, `alpha_beta`, `mcts`.
 - Cấu hình độ sâu tìm kiếm và số nước đi ứng viên.
 - Chạy nhiều cặp trận, hoán đổi bên X/O và xuất kết quả CSV.
 - So sánh số nút duyệt và thời gian chạy của MiniMax với Alpha-Beta.
@@ -66,6 +66,9 @@ python main.py --x minimax --o alpha_beta --depth 3 --max-candidates 10 --seed 4
 
 # Truyền cấu hình riêng cho từng bên bằng JSON
 python main.py --x minimax --o random --x-config '{"depth": 2, "max_candidates": 12}'
+
+# MCTS đấu với Random (300 lượt mô phỏng, hệ số khám phá 1.4)
+python main.py --x mcts --o random --iterations 300 --exploration-c 1.4 --seed 42
 ```
 
 Trong chế độ dòng lệnh, nhập nước đi theo dạng `hàng cột`, đánh số từ 1 đến 9. Ví dụ, `5 5` là ô chính giữa bàn cờ.
@@ -78,8 +81,13 @@ Các lựa chọn người chơi hiện dùng được:
 | `random` | Chọn ngẫu nhiên một nước hợp lệ | Không có |
 | `minimax` | Tìm kiếm MiniMax | `depth`, `max_candidates` |
 | `alpha_beta` | MiniMax có cắt tỉa Alpha-Beta | `depth`, `max_candidates` |
+| `mcts` | Monte Carlo Tree Search với UCT | `iterations` (mặc định `300`), `exploration_c` (mặc định `1.4`) |
 
-> Lưu ý: mã điều phối đã dành sẵn tên `mcts`, nhưng repo hiện chưa có file `mcts_agent.py`; không chọn chế độ này cho đến khi tác nhân MCTS được bổ sung.
+MCTS có thể chạy đối kháng với Random hoặc Alpha-Beta. Ví dụ chạy một cặp trận MCTS đấu Random và xuất CSV riêng:
+
+```powershell
+python experiment.py --mode single --agent-a mcts --a-config '{"iterations": 300, "exploration_c": 1.4}' --agent-b random --b-config '{}' --pairs 1 --output-dir results/mcts_vs_random
+```
 
 Xem toàn bộ tùy chọn:
 
@@ -164,6 +172,7 @@ python -m unittest discover -s caro_minimax -v
 │   ├── random_agent.py           # Random AI
 │   ├── minimax_agent.py          # MiniMax AI
 │   ├── alpha_beta_agent.py       # Alpha-Beta AI
+│   ├── mcts_agent.py             # MCTS/UCT AI
 │   ├── run_game.py               # Điều phối một ván tự động
 │   ├── experiment.py             # Chạy chuỗi trận và xuất CSV
 │   ├── compare_search.py         # So sánh hai thuật toán tìm kiếm
