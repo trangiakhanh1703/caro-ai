@@ -40,6 +40,7 @@ AGENT_MODULES = {
     "minimax": "minimax_agent",
     "alpha_beta": "alpha_beta_agent",
     "mcts": "mcts_agent",
+    "mcts_heuristic": "mcts_heuristic_agent",
 }
 
 AgentFunc = Callable[..., tuple[Move, dict[str, int | float]]]
